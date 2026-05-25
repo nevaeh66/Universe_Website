@@ -1,0 +1,659 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, maximum-scale=1.0">
+<title>Matching Game</title>
+<link rel="icon" type="image/png" href="Icon.png">
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400..900&display=swap" rel="stylesheet">
+<style>
+*{margin:0;padding:0;box-sizing:border-box;-webkit-user-select:none;user-select:none;}
+html,body{width:100%;height:100%;overflow:hidden;background:#0a0a2e;font-family:'Orbitron',sans-serif;touch-action:none;}
+
+#game-container{position:relative;width:100%;height:100%;overflow:hidden;}
+
+/* TIMER BAR */
+#top-bar{position:absolute;top:0;left:0;width:100%;height:48px;background:rgba(0,0,0,0.85);
+  display:flex;align-items:center;justify-content:center;z-index:100;border-bottom:2px solid #ffa74f;}
+#phase-label{position:absolute;left:10px;color:#ffa74f;font-size:11px;max-width:55%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+#timer{color:#00ff88;font-size:22px;letter-spacing:2px;}
+#match-count{position:absolute;right:10px;color:#ffa74f;font-size:12px;}
+
+/* GAME WORLD */
+#game-world{position:absolute;top:48px;left:0;width:100%;height:calc(100% - 48px - 160px);overflow:hidden;}
+#world-inner{position:absolute;top:0;left:0;}
+
+/* PHASE HEADER (for Phase 2) */
+.phase-header{position:absolute;left:50%;transform:translateX(-50%);top:0;color:#ffa74f;font-size:11px;
+  text-align:center;width:90%;padding:5px;background:rgba(0,0,0,0.6);border-radius:8px;z-index:10;}
+
+/* CARDS */
+.card{position:absolute;border-radius:10px;padding:8px;font-size:10px;line-height:1.3;cursor:default;transition:box-shadow 0.3s;}
+.question-card{background:rgba(20,20,80,0.92);border:3px solid #ffa74f;color:#fff;min-width:160px;max-width:200px;}
+.question-card .q-label{color:#ffa74f;font-weight:700;font-size:11px;margin-bottom:4px;}
+.question-card.matched{border-color:#00ff88;opacity:0.6;}
+.answer-card{background:rgba(10,60,10,0.92);border:3px dashed #00ff88;color:#dfd;min-width:160px;max-width:210px;}
+.answer-card .a-label{color:#00ff88;font-weight:700;font-size:11px;margin-bottom:4px;}
+.answer-card.carried{z-index:90;opacity:0.88;border-color:#ffdd00;border-style:solid;
+  box-shadow:0 0 20px rgba(255,221,0,0.6);}
+.answer-card.matched{display:none;}
+.card.flash-green{animation:greenFlash 0.8s ease;}
+@keyframes greenFlash{
+  0%{box-shadow:0 0 30px #00ff88;}
+  50%{box-shadow:0 0 60px #00ff88;transform:scale(1.08);}
+  100%{box-shadow:none;transform:scale(1);}
+}
+
+/* DROP ZONE HIGHLIGHT */
+.question-card.drop-highlight{box-shadow:0 0 25px rgba(255,167,79,0.8);border-color:#ffdd00;}
+
+/* CHARACTER */
+#character{position:absolute;width:60px;height:80px;z-index:50;transition:none;}
+#character img{width:100%;height:100%;object-fit:contain;}
+#character.walk{animation:bobWalk 0.3s infinite alternate;}
+#character.face-left img{transform:scaleX(-1);}
+@keyframes bobWalk{0%{transform:translateY(0);}100%{transform:translateY(-4px);}}
+
+/* PICKUP INDICATOR */
+.pickup-indicator{position:absolute;width:12px;height:12px;border-radius:50%;background:#00ff88;
+  animation:pulse 0.8s infinite alternate;z-index:55;pointer-events:none;}
+@keyframes pulse{0%{transform:scale(0.7);opacity:0.5;}100%{transform:scale(1.2);opacity:1;}}
+
+/* HUD - CONTROLS */
+#hud{position:absolute;bottom:0;left:0;width:100%;height:160px;background:rgba(0,0,0,0.9);
+  border-top:2px solid #ffa74f;z-index:100;display:flex;align-items:center;justify-content:space-between;padding:0 15px;}
+
+/* JOYSTICK */
+#joystick-zone{width:120px;height:120px;position:relative;flex-shrink:0;}
+#joystick-base{width:110px;height:110px;border-radius:50%;background:rgba(255,167,79,0.2);border:3px solid #ffa74f;
+  position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);}
+#joystick-knob{width:44px;height:44px;border-radius:50%;background:radial-gradient(circle,#ffa74f,#cc7030);
+  position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);z-index:10;}
+
+/* BUTTONS */
+#btn-zone{display:flex;flex-direction:column;gap:12px;flex-shrink:0;}
+.action-btn{width:100px;height:52px;border-radius:12px;border:3px solid;font-family:'Orbitron',sans-serif;
+  font-size:14px;font-weight:700;cursor:pointer;transition:all 0.15s;}
+#btn-pickup{background:rgba(0,200,100,0.3);border-color:#00ff88;color:#00ff88;}
+#btn-pickup:active{background:rgba(0,200,100,0.6);}
+#btn-pickup.disabled{opacity:0.3;pointer-events:none;}
+#btn-drop{background:rgba(255,80,80,0.3);border-color:#ff5555;color:#ff5555;}
+#btn-drop:active{background:rgba(255,80,80,0.6);}
+#btn-drop.disabled{opacity:0.3;pointer-events:none;}
+
+/* FREEZE OVERLAY */
+#freeze-overlay{position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(200,0,0,0.75);
+  z-index:200;display:none;align-items:center;justify-content:center;flex-direction:column;}
+#freeze-overlay.active{display:flex;}
+#freeze-countdown{font-size:120px;color:#fff;text-shadow:0 0 40px #ff0000;}
+#freeze-text{color:#fff;font-size:16px;margin-top:10px;}
+
+/* TRANSITION OVERLAY */
+#transition-overlay{position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.95);
+  z-index:200;display:none;align-items:center;justify-content:center;flex-direction:column;}
+#transition-overlay.active{display:flex;}
+#transition-text{color:#ffa74f;font-size:20px;text-align:center;padding:20px;line-height:1.6;}
+#transition-sub{color:#00ff88;font-size:14px;margin-top:15px;}
+
+/* COMPLETION OVERLAY */
+#complete-overlay{position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.95);
+  z-index:200;display:none;align-items:center;justify-content:center;flex-direction:column;}
+#complete-overlay.active{display:flex;}
+#complete-text{color:#00ff88;font-size:28px;text-align:center;padding:20px;}
+#complete-time{color:#ffa74f;font-size:22px;margin-top:10px;}
+</style>
+</head>
+<body>
+<div id="game-container">
+  <!-- TOP BAR -->
+  <div id="top-bar">
+    <div id="phase-label">Phase 1: Poem Match</div>
+    <div id="timer">00:00.00</div>
+    <div id="match-count">0 / 4</div>
+  </div>
+
+  <!-- GAME WORLD -->
+  <div id="game-world">
+    <div id="world-inner">
+      <div id="character"><img src="character.png" alt="character"></div>
+    </div>
+  </div>
+
+  <!-- HUD -->
+  <div id="hud">
+    <div id="joystick-zone">
+      <div id="joystick-base"></div>
+      <div id="joystick-knob"></div>
+    </div>
+    <div id="btn-zone">
+      <button class="action-btn" id="btn-pickup">PICK UP</button>
+      <button class="action-btn disabled" id="btn-drop">DROP</button>
+    </div>
+  </div>
+
+  <!-- OVERLAYS -->
+  <div id="freeze-overlay"><div id="freeze-countdown">3</div><div id="freeze-text">WRONG MATCH!</div></div>
+  <div id="transition-overlay"><div id="transition-text"></div><div id="transition-sub">Starting in 3...</div></div>
+  <div id="complete-overlay"><div id="complete-text">ALL MATCHED!</div><div id="complete-time"></div></div>
+</div>
+
+<script>
+// ===== GAME DATA =====
+const PHASE1 = {
+  title: "Phase 1: Poem Match",
+  questions: [
+    {id:0, label:"Q1", text:'What does "moon yelling at the sun" symbolize?'},
+    {id:1, label:"Q2", text:'What does "shaking the bars free" metaphorically represent?'},
+    {id:2, label:"Q3", text:"What is the main piece of uncertainty shown in the poem?"},
+    {id:3, label:"Q4", text:'Why is it important when the poet says "Smell the destruction"?'}
+  ],
+  answers: [
+    {id:0, label:"A", text:"How society is acting against nature and peace, and the disorder and havoc created by humans"},
+    {id:1, label:"B", text:"How the world has been transformed into a prison, and the harsh realization that the evolution of the world is coming undone"},
+    {id:2, label:"C", text:"Whether humans will manage to save themselves or if their predicament will only aggravate further"},
+    {id:3, label:"D", text:"The dangers are not clear enough to be visibly seen but can only be detected by those who are observant and more intellectually acute; the issue is veiled and unseen by society"}
+  ]
+};
+
+const PHASE2 = {
+  title: "Phase 2: Novel Match",
+  header: "How does each quote connect to the book?",
+  questions: [
+    {id:0, label:"Q1", text:'"evolution of the world coming undone"'},
+    {id:1, label:"Q2", text:'"our lives being torn apart"'},
+    {id:2, label:"Q3", text:'"the sun doesn\'t seem so bright"'},
+    {id:3, label:"Q4", text:'"face out beyond the crowd"'},
+    {id:4, label:"Q5", text:'"Release all your anger and cry"'}
+  ],
+  answers: [
+    {id:0, label:"A", text:"Even though the book takes place in the future, the environment is ruined"},
+    {id:1, label:"B", text:"Experiencing sorrow as what society perceives as true happiness"},
+    {id:2, label:"C", text:"The most precious aspects in life are no longer valued"},
+    {id:3, label:"D", text:"Clarisse shows Montag that she is not like the crowd, and demonstrates an affection for what seems long lost"},
+    {id:4, label:"E", text:"Montag finally lashes out and releases his wrath by blowtorching and murdering his captain, Beatty"}
+  ]
+};
+
+// ===== STATE =====
+let currentPhase = 1;
+let phaseData = PHASE1;
+let matched = new Set();
+let carriedAnswer = null;
+let frozen = false;
+let timerStart = null;
+let timerPaused = false;
+let timerOffset = 0;
+let charX = 0, charY = 0;
+let charSpeed = 4.5;
+let joyDX = 0, joyDY = 0;
+let joyActive = false;
+let joyTouchId = null;
+let worldW = 0, worldH = 0;
+let camX = 0, camY = 0;
+let questionEls = [];
+let answerEls = [];
+let answerPositions = [];
+let animFrame = null;
+let pickupIndicator = null;
+
+// ===== DOM REFS =====
+const gameWorld = document.getElementById('game-world');
+const worldInner = document.getElementById('world-inner');
+const character = document.getElementById('character');
+const timerEl = document.getElementById('timer');
+const phaseLabel = document.getElementById('phase-label');
+const matchCount = document.getElementById('match-count');
+const btnPickup = document.getElementById('btn-pickup');
+const btnDrop = document.getElementById('btn-drop');
+const joystickZone = document.getElementById('joystick-zone');
+const joystickBase = document.getElementById('joystick-base');
+const joystickKnob = document.getElementById('joystick-knob');
+const freezeOverlay = document.getElementById('freeze-overlay');
+const freezeCountdown = document.getElementById('freeze-countdown');
+const transOverlay = document.getElementById('transition-overlay');
+const transText = document.getElementById('transition-text');
+const transSub = document.getElementById('transition-sub');
+const completeOverlay = document.getElementById('complete-overlay');
+const completeTime = document.getElementById('complete-time');
+
+// ===== LAYOUT =====
+function getViewport() {
+  return { w: gameWorld.clientWidth, h: gameWorld.clientHeight };
+}
+
+function layoutPhase(data) {
+  worldInner.querySelectorAll('.card,.phase-header').forEach(el => el.remove());
+  if (pickupIndicator) { pickupIndicator.remove(); pickupIndicator = null; }
+  questionEls = [];
+  answerEls = [];
+  answerPositions = [];
+
+  const vp = getViewport();
+  const numQ = data.questions.length;
+  const cols = 2;
+  const cardW = Math.min(200, vp.w * 0.42);
+  const cardGap = 20;
+  const rows = Math.ceil(numQ / cols);
+
+  worldW = Math.max(vp.w, cols * (cardW + cardGap) + cardGap + 40);
+  let qStartY = 20;
+
+  // Phase 2 header
+  if (data.header) {
+    const hdr = document.createElement('div');
+    hdr.className = 'phase-header';
+    hdr.textContent = data.header;
+    hdr.style.top = '5px';
+    worldInner.appendChild(hdr);
+    qStartY = 40;
+  }
+
+  const qStartX = (worldW - cols * (cardW + cardGap)) / 2;
+
+  data.questions.forEach((q, i) => {
+    const col = i % cols;
+    const row = Math.floor(i / cols);
+    const el = document.createElement('div');
+    el.className = 'card question-card';
+    el.style.width = cardW + 'px';
+    el.style.left = (qStartX + col * (cardW + cardGap)) + 'px';
+    el.style.top = (qStartY + row * 140) + 'px';
+    el.innerHTML = '<div class="q-label">' + q.label + '</div><div>' + q.text + '</div>';
+    el.dataset.qid = q.id;
+    worldInner.appendChild(el);
+    questionEls.push(el);
+  });
+
+  // answers scattered in lower area
+  const answerStartY = qStartY + rows * 140 + 200;
+  const shuffled = [...data.answers];
+  for (let i = shuffled.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+  }
+
+  shuffled.forEach((a, i) => {
+    const col = i % cols;
+    const row = Math.floor(i / cols);
+    const el = document.createElement('div');
+    el.className = 'card answer-card';
+    el.style.width = cardW + 'px';
+    const ax = qStartX + col * (cardW + cardGap) + (Math.random() * 30 - 15);
+    const ay = answerStartY + row * 160 + (Math.random() * 20);
+    el.style.left = ax + 'px';
+    el.style.top = ay + 'px';
+    el.innerHTML = '<div class="a-label">Answer ' + a.label + '</div><div>' + a.text + '</div>';
+    el.dataset.aid = a.id;
+    worldInner.appendChild(el);
+    answerEls.push(el);
+    answerPositions.push({x: ax, y: ay, id: a.id});
+  });
+
+  const answerRows = Math.ceil(numQ / cols);
+  worldH = answerStartY + answerRows * 160 + 120;
+  worldInner.style.width = worldW + 'px';
+  worldInner.style.height = worldH + 'px';
+
+  // character start position
+  charX = worldW / 2 - 30;
+  charY = qStartY + rows * 140 + 80;
+
+  // pickup indicator
+  pickupIndicator = document.createElement('div');
+  pickupIndicator.className = 'pickup-indicator';
+  pickupIndicator.style.display = 'none';
+  worldInner.appendChild(pickupIndicator);
+}
+
+// ===== CAMERA =====
+function updateCamera() {
+  const vp = getViewport();
+  camX = charX + 30 - vp.w / 2;
+  camY = charY + 40 - vp.h / 2;
+  camX = Math.max(0, Math.min(camX, Math.max(0, worldW - vp.w)));
+  camY = Math.max(0, Math.min(camY, Math.max(0, worldH - vp.h)));
+  worldInner.style.transform = 'translate(' + (-camX) + 'px,' + (-camY) + 'px)';
+}
+
+// ===== CHARACTER MOVEMENT =====
+function updateCharacter() {
+  character.style.left = charX + 'px';
+  character.style.top = charY + 'px';
+}
+
+// ===== JOYSTICK =====
+function getJoystickCenter() {
+  const rect = joystickBase.getBoundingClientRect();
+  return {x: rect.left + rect.width / 2, y: rect.top + rect.height / 2};
+}
+
+function handleJoystickMove(cx, cy) {
+  const center = getJoystickCenter();
+  let dx = cx - center.x;
+  let dy = cy - center.y;
+  const maxR = 40;
+  const dist = Math.sqrt(dx * dx + dy * dy);
+  if (dist > maxR) { dx = dx / dist * maxR; dy = dy / dist * maxR; }
+  joystickKnob.style.left = 'calc(50% + ' + dx + 'px)';
+  joystickKnob.style.top = 'calc(50% + ' + dy + 'px)';
+  if (dist > 5) { joyDX = dx / maxR; joyDY = dy / maxR; joyActive = true; }
+  else { joyDX = 0; joyDY = 0; joyActive = false; }
+}
+
+function resetJoystick() {
+  joystickKnob.style.left = '50%';
+  joystickKnob.style.top = '50%';
+  joyDX = 0; joyDY = 0; joyActive = false; joyTouchId = null;
+}
+
+// Touch events for joystick
+joystickZone.addEventListener('touchstart', e => {
+  if (frozen) return;
+  e.preventDefault();
+  const t = e.changedTouches[0];
+  joyTouchId = t.identifier;
+  handleJoystickMove(t.clientX, t.clientY);
+}, {passive: false});
+
+joystickZone.addEventListener('touchmove', e => {
+  if (frozen) return;
+  e.preventDefault();
+  for (let t of e.changedTouches) {
+    if (t.identifier === joyTouchId) { handleJoystickMove(t.clientX, t.clientY); break; }
+  }
+}, {passive: false});
+
+joystickZone.addEventListener('touchend', e => {
+  for (let t of e.changedTouches) {
+    if (t.identifier === joyTouchId) { resetJoystick(); break; }
+  }
+});
+
+// Mouse fallback for joystick
+let mouseJoy = false;
+joystickZone.addEventListener('mousedown', e => { if (frozen) return; mouseJoy = true; handleJoystickMove(e.clientX, e.clientY); });
+document.addEventListener('mousemove', e => { if (mouseJoy && !frozen) handleJoystickMove(e.clientX, e.clientY); });
+document.addEventListener('mouseup', () => { if (mouseJoy) { mouseJoy = false; resetJoystick(); } });
+
+// Keyboard fallback
+const keys = {};
+document.addEventListener('keydown', e => {
+  if (frozen) return;
+  keys[e.key] = true;
+  if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','w','a','s','d'].includes(e.key)) e.preventDefault();
+});
+document.addEventListener('keyup', e => { keys[e.key] = false; });
+
+function getKeyboardDir() {
+  let dx = 0, dy = 0;
+  if (keys['ArrowLeft'] || keys['a']) dx -= 1;
+  if (keys['ArrowRight'] || keys['d']) dx += 1;
+  if (keys['ArrowUp'] || keys['w']) dy -= 1;
+  if (keys['ArrowDown'] || keys['s']) dy += 1;
+  if (dx !== 0 || dy !== 0) {
+    const mag = Math.sqrt(dx*dx + dy*dy);
+    return {x: dx/mag, y: dy/mag, active: true};
+  }
+  return {x:0, y:0, active:false};
+}
+
+// ===== BUTTONS =====
+btnPickup.addEventListener('touchstart', e => { e.preventDefault(); tryPickup(); }, {passive:false});
+btnPickup.addEventListener('click', e => { e.preventDefault(); tryPickup(); });
+btnDrop.addEventListener('touchstart', e => { e.preventDefault(); tryDrop(); }, {passive:false});
+btnDrop.addEventListener('click', e => { e.preventDefault(); tryDrop(); });
+
+// Keyboard pickup/drop
+document.addEventListener('keydown', e => {
+  if (e.key === ' ' || e.key === 'Enter') {
+    e.preventDefault();
+    if (carriedAnswer !== null) tryDrop();
+    else tryPickup();
+  }
+});
+
+function rectsOverlap(a, b, expand) {
+  expand = expand || 40;
+  return a.x - expand < b.x + b.w && a.x + a.w + expand > b.x &&
+         a.y - expand < b.y + b.h && a.y + a.h + expand > b.y;
+}
+
+function getCardRect(el) {
+  return {
+    x: parseFloat(el.style.left),
+    y: parseFloat(el.style.top),
+    w: el.offsetWidth,
+    h: el.offsetHeight
+  };
+}
+
+function tryPickup() {
+  if (frozen || carriedAnswer !== null) return;
+  const charRect = {x: charX, y: charY, w: 60, h: 80};
+  for (let el of answerEls) {
+    if (el.classList.contains('matched')) continue;
+    if (rectsOverlap(charRect, getCardRect(el))) {
+      carriedAnswer = {el, id: parseInt(el.dataset.aid)};
+      el.classList.add('carried');
+      btnPickup.classList.add('disabled');
+      btnDrop.classList.remove('disabled');
+      return;
+    }
+  }
+}
+
+function tryDrop() {
+  if (frozen || carriedAnswer === null) return;
+  const charRect = {x: charX, y: charY, w: 60, h: 80};
+  for (let qel of questionEls) {
+    if (qel.classList.contains('matched')) continue;
+    if (rectsOverlap(charRect, getCardRect(qel))) {
+      const qid = parseInt(qel.dataset.qid);
+      if (carriedAnswer.id === qid) {
+        correctMatch(qel, carriedAnswer.el, qid);
+      } else {
+        wrongMatch(carriedAnswer.el, carriedAnswer.id);
+      }
+      return;
+    }
+  }
+  releaseAnswer();
+}
+
+function correctMatch(qel, ael, qid) {
+  matched.add(qid);
+  qel.classList.add('matched', 'flash-green');
+  ael.classList.remove('carried');
+  ael.classList.add('matched');
+  carriedAnswer = null;
+  btnPickup.classList.remove('disabled');
+  btnDrop.classList.add('disabled');
+  matchCount.textContent = matched.size + ' / ' + phaseData.questions.length;
+  setTimeout(() => qel.classList.remove('flash-green'), 800);
+
+  if (matched.size === phaseData.questions.length) {
+    if (currentPhase === 1) {
+      setTimeout(() => startTransition(), 600);
+    } else {
+      setTimeout(() => showComplete(), 600);
+    }
+  }
+}
+
+function wrongMatch(ael, aid) {
+  frozen = true;
+  carriedAnswer = null;
+  ael.classList.remove('carried');
+  const orig = answerPositions.find(p => p.id === aid);
+  if (orig) { ael.style.left = orig.x + 'px'; ael.style.top = orig.y + 'px'; }
+  btnPickup.classList.remove('disabled');
+  btnDrop.classList.add('disabled');
+  resetJoystick();
+
+  freezeOverlay.classList.add('active');
+  let count = 3;
+  freezeCountdown.textContent = count;
+  const iv = setInterval(() => {
+    count--;
+    if (count <= 0) {
+      clearInterval(iv);
+      freezeOverlay.classList.remove('active');
+      frozen = false;
+    } else {
+      freezeCountdown.textContent = count;
+    }
+  }, 1000);
+}
+
+function releaseAnswer() {
+  if (!carriedAnswer) return;
+  carriedAnswer.el.classList.remove('carried');
+  carriedAnswer.el.style.left = charX + 'px';
+  carriedAnswer.el.style.top = (charY + 85) + 'px';
+  const orig = answerPositions.find(p => p.id === carriedAnswer.id);
+  if (orig) { orig.x = charX; orig.y = charY + 85; }
+  carriedAnswer = null;
+  btnPickup.classList.remove('disabled');
+  btnDrop.classList.add('disabled');
+}
+
+// ===== DROP ZONE HIGHLIGHT + PICKUP INDICATOR =====
+function updateIndicators() {
+  const charRect = {x: charX, y: charY, w: 60, h: 80};
+
+  // drop zone highlights
+  questionEls.forEach(qel => {
+    if (qel.classList.contains('matched')) { qel.classList.remove('drop-highlight'); return; }
+    if (carriedAnswer !== null && rectsOverlap(charRect, getCardRect(qel))) {
+      qel.classList.add('drop-highlight');
+    } else {
+      qel.classList.remove('drop-highlight');
+    }
+  });
+
+  // pickup indicator
+  if (pickupIndicator && carriedAnswer === null) {
+    let showIndicator = false;
+    for (let el of answerEls) {
+      if (el.classList.contains('matched')) continue;
+      if (rectsOverlap(charRect, getCardRect(el))) {
+        pickupIndicator.style.display = 'block';
+        pickupIndicator.style.left = (charX + 24) + 'px';
+        pickupIndicator.style.top = (charY - 8) + 'px';
+        showIndicator = true;
+        break;
+      }
+    }
+    if (!showIndicator) pickupIndicator.style.display = 'none';
+  } else if (pickupIndicator) {
+    pickupIndicator.style.display = 'none';
+  }
+}
+
+// ===== TIMER =====
+function formatTime(ms) {
+  const s = Math.floor(ms / 1000);
+  const cs = Math.floor((ms % 1000) / 10);
+  const m = Math.floor(s / 60);
+  const sec = s % 60;
+  return String(m).padStart(2,'0') + ':' + String(sec).padStart(2,'0') + '.' + String(cs).padStart(2,'0');
+}
+
+function updateTimer() {
+  if (!timerStart || timerPaused) return;
+  const elapsed = timerOffset + (Date.now() - timerStart);
+  timerEl.textContent = formatTime(elapsed);
+}
+
+// ===== TRANSITION =====
+function startTransition() {
+  timerPaused = true;
+  timerOffset += Date.now() - timerStart;
+  transOverlay.classList.add('active');
+  transText.innerHTML = 'Phase 1 Complete!<br><br>Next: Novel Match<br><span style="font-size:13px;color:#ddd;">How does each quote connect to the book?</span>';
+  let count = 3;
+  transSub.textContent = 'Starting in ' + count + '...';
+  const iv = setInterval(() => {
+    count--;
+    if (count <= 0) {
+      clearInterval(iv);
+      transOverlay.classList.remove('active');
+      startPhase2();
+    } else {
+      transSub.textContent = 'Starting in ' + count + '...';
+    }
+  }, 1000);
+}
+
+function startPhase2() {
+  currentPhase = 2;
+  phaseData = PHASE2;
+  matched = new Set();
+  carriedAnswer = null;
+  phaseLabel.textContent = PHASE2.title;
+  matchCount.textContent = '0 / ' + PHASE2.questions.length;
+  layoutPhase(PHASE2);
+  updateCharacter();
+  updateCamera();
+  timerStart = Date.now();
+  timerPaused = false;
+}
+
+function showComplete() {
+  timerPaused = true;
+  const elapsed = timerOffset + (Date.now() - timerStart);
+  completeOverlay.classList.add('active');
+  completeTime.textContent = 'Final Time: ' + formatTime(elapsed);
+}
+
+// ===== GAME LOOP =====
+function gameLoop() {
+  if (!frozen) {
+    let dx = joyDX, dy = joyDY;
+    const kb = getKeyboardDir();
+    if (kb.active) { dx = kb.x; dy = kb.y; }
+
+    if (dx !== 0 || dy !== 0) {
+      charX += dx * charSpeed;
+      charY += dy * charSpeed;
+      charX = Math.max(0, Math.min(charX, worldW - 60));
+      charY = Math.max(0, Math.min(charY, worldH - 80));
+      character.classList.add('walk');
+      if (dx < 0) character.classList.add('face-left');
+      else if (dx > 0) character.classList.remove('face-left');
+    } else {
+      character.classList.remove('walk');
+    }
+
+    updateCharacter();
+
+    // move carried answer with character (world coordinates)
+    if (carriedAnswer) {
+      carriedAnswer.el.style.left = (charX - 5) + 'px';
+      carriedAnswer.el.style.top = (charY - carriedAnswer.el.offsetHeight - 5) + 'px';
+    }
+
+    updateCamera();
+    updateIndicators();
+  }
+
+  updateTimer();
+  animFrame = requestAnimationFrame(gameLoop);
+}
+
+// ===== INIT =====
+function init() {
+  layoutPhase(PHASE1);
+  updateCharacter();
+  updateCamera();
+  phaseLabel.textContent = PHASE1.title;
+  matchCount.textContent = '0 / ' + PHASE1.questions.length;
+  timerStart = Date.now();
+  gameLoop();
+}
+
+document.addEventListener('touchmove', e => e.preventDefault(), {passive: false});
+init();
+</script>
+</body>
+</html>
